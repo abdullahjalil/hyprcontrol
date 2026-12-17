@@ -1,6 +1,7 @@
 async function loadAppearance(container) {
   container.innerHTML = `<h1 class="panel-title">Appearance</h1>`;
   const data = await api.get("/api/appearance/status");
+  const themeState = await api.get("/api/theme");
 
   // Track pending changes
   const pending = {
@@ -10,6 +11,17 @@ async function loadAppearance(container) {
     cursor_size:  data.cursor_size,
     font:         data.font,
   };
+
+  // ── HyprControl look ────────────────────────────────────────
+  const selfG = group("HyprControl");
+  selfG.appendChild(row("Match system GTK theme",
+    "Recolour this app to your active GTK theme (" + (themeState.theme || "system") + ")",
+    toggle(themeState.match_system !== false, async v => {
+      await api.post("/api/theme/set", { match_system: v });
+      if (window.applySystemTheme) await applySystemTheme();
+      toast(v ? "Matching system theme" : "Using built-in palette");
+    })));
+  container.appendChild(selfG);
 
   // ── Theme group ─────────────────────────────────────────────
   const themeG = group("GTK Theme");
@@ -83,7 +95,7 @@ async function loadAppearance(container) {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: #2e1820;
+    background: var(--overlay);
     border-radius: 10px;
     padding: 12px 18px;
     margin-bottom: 16px;
@@ -107,6 +119,8 @@ async function loadAppearance(container) {
     try {
       await api.post("/api/appearance/apply", pending);
       toast("✓ Appearance applied — new windows will use the updated settings");
+      // If the GTK theme changed, re-theme this window to match.
+      if (window.applySystemTheme) await applySystemTheme();
       markClean();
     } catch (e) {
       toast("Error applying settings");

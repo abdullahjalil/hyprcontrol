@@ -9,6 +9,7 @@ async function loadWifi(container) {
     enabled = v;
     netGroup.style.opacity = v ? "1" : "0.4";
     netGroup.style.pointerEvents = v ? "auto" : "none";
+    if (v) setTimeout(loadNets, 1200);   // show networks once the radio is up
   });
   toggleGroup.appendChild(row("Wi-Fi", "Enable wireless networking", sw));
   container.appendChild(toggleGroup);
@@ -85,7 +86,7 @@ async function loadWifi(container) {
         async (pw) => {
           toast("Connecting…");
           await api.post("/api/wifi/connect", { ssid: net.ssid, password: pw });
-          setTimeout(loadNets, 3000);
+          [2000, 4500, 7000].forEach(t => setTimeout(loadNets, t));
         },
         "Connect",
         "Password"
@@ -93,7 +94,7 @@ async function loadWifi(container) {
     } else {
       toast("Connecting…");
       api.post("/api/wifi/connect", { ssid: net.ssid }).then(() => {
-        setTimeout(loadNets, 2000);
+        [1500, 3500, 6000].forEach(t => setTimeout(loadNets, t));
       });
     }
   }

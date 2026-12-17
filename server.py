@@ -11,7 +11,7 @@ from flask import Flask, jsonify, request, send_from_directory
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from backend import wifi, bluetooth, audio, display, appearance, power, hyprland, keyboard
+from backend import wifi, bluetooth, audio, display, appearance, power, hyprland, keyboard, theme, wallpaper
 
 app = Flask(__name__, static_folder="ui")
 SERVER_PORT = 7779
@@ -81,6 +81,17 @@ def bt_disconnect():
 def bt_pair():
     ok = bluetooth.pair(request.json.get("mac"))
     return jsonify({"ok": ok})
+
+@app.route("/api/bluetooth/remove", methods=["POST"])
+def bt_remove():
+    ok = bluetooth.remove(request.json.get("mac"))
+    return jsonify({"ok": ok})
+
+@app.route("/api/bluetooth/scan", methods=["POST"])
+def bt_scan():
+    duration = int((request.json or {}).get("duration", 20))
+    ok = bluetooth.start_scan(duration)
+    return jsonify({"ok": ok, "scanning": ok, "duration": duration})
 
 
 # ── Audio ─────────────────────────────────────────────────────
@@ -171,6 +182,19 @@ def appearance_apply():
 
 
 
+# ── Theme (adapt UI to system GTK theme) ──────────────────────
+@app.route("/api/theme")
+def theme_get():
+    return jsonify(theme.get_theme())
+
+@app.route("/api/theme/set", methods=["POST"])
+def theme_set():
+    data = request.json or {}
+    if "match_system" in data:
+        theme.set_match_system(bool(data["match_system"]))
+    return jsonify(theme.get_theme())
+
+
 # ── Power ─────────────────────────────────────────────────────
 @app.route("/api/power/suspend",   methods=["POST"])
 def power_suspend():   power.suspend();   return jsonify({"ok": True})
@@ -242,32 +266,50 @@ def hyprland_reload():
 # ── Wallpaper ─────────────────────────────────────────────────
 @app.route("/api/wallpaper/list")
 def wallpaper_list():
-    dirs = [
-        Path.home() / "Pictures",
-        Path.home() / "wallpapers",
-        Path("/usr/share/wallpapers"),
-        Path("/usr/share/backgrounds"),
-    ]
-    exts = {".jpg", ".jpeg", ".png", ".webp"}
-    images = []
-    for d in dirs:
-        if d.exists():
-            for f in sorted(d.rglob("*")):
-                if f.suffix.lower() in exts and f.is_file():
-                    images.append(str(f))
-                    if len(images) >= 60:
-                        break
-        if len(images) >= 60:
-            break
+    """Current wallpaper, quick locations, and the last-used folder's contents."""
     current = hyprland.get_wallpaper_paths()
-    return jsonify({"images": images, "current": current[0] if current else ""})
+    folder = request.args.get("path") or wallpaper.get_last_folder()
+    listing = wallpaper.browse(folder)
+    return jsonify({
+        "current": current[0] if current else "",
+        "locations": wallpaper.get_locations(),
+        "listing": listing,
+        # kept for backwards compatibility
+        "images": listing.get("images", []),
+    })
+
+@app.route("/api/wallpaper/browse")
+def wallpaper_browse():
+    return jsonify(wallpaper.browse(
+        request.args.get("path", ""),
+        recursive=request.args.get("recursive") == "1",
+        show_hidden=request.args.get("hidden") == "1",
+    ))
+
+@app.route("/api/wallpaper/pick", methods=["POST"])
+def wallpaper_pick():
+    data = request.json or {}
+    return jsonify(wallpaper.pick(data.get("mode", "folder"), data.get("start", "")))
+
+@app.route("/api/wallpaper/open-folder", methods=["POST"])
+def wallpaper_open_folder():
+    return jsonify({"ok": wallpaper.open_in_file_manager((request.json or {}).get("path", ""))})
+
+@app.route("/api/wallpaper/locations", methods=["GET", "POST", "DELETE"])
+def wallpaper_locations():
+    if request.method == "POST":
+        wallpaper.add_saved_location((request.json or {}).get("path", ""))
+    elif request.method == "DELETE":
+        wallpaper.remove_saved_location((request.json or {}).get("path", ""))
+    return jsonify(wallpaper.get_locations())
 
 @app.route("/api/wallpaper/set", methods=["POST"])
 def wallpaper_set():
-    path = request.json.get("path")
-    if path:
-        import threading
-        threading.Thread(target=lambda: hyprland.set_wallpaper(path), daemon=True).start()
+    path = (request.json or {}).get("path")
+    if not path or not Path(path).expanduser().is_file():
+        return jsonify({"ok": False, "error": "File not found"}), 400
+    import threading
+    threading.Thread(target=lambda: hyprland.set_wallpaper(path), daemon=True).start()
     return jsonify({"ok": True})
 
 
@@ -297,8 +339,13 @@ def keyboard_shortcuts():
 @app.route("/api/wallpaper/serve")
 def wallpaper_serve():
     from flask import send_file, abort
-    path = request.args.get("path", "")
-    p = Path(path)
-    if p.exists() and p.is_file():
-        return send_file(str(p))
-    abort(404)
+    p = Path(request.args.get("path", ""))
+    if not (p.is_file() and wallpaper.is_image(p)):
+        abort(404)
+    if request.args.get("thumb") == "1":
+        t = wallpaper.thumbnail(str(p))
+        if t:
+            resp = send_file(str(t), mimetype="image/jpeg")
+            resp.headers["Cache-Control"] = "max-age=86400"
+            return resp
+    return send_file(str(p))

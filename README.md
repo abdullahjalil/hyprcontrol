@@ -22,7 +22,7 @@
 
 <div align="center">
 
-*Flask backend · WebKit2GTK window · Desert Dusk palette*
+*Flask backend · WebKit2GTK window · Desert Dusk palette — or your own GTK theme*
 
 </div>
 
@@ -40,10 +40,10 @@ No GTK widget styling fights. No config file spelunking for basic settings. Chan
 
 | Panel | Controls |
 |-------|----------|
-| **Wi-Fi** | Scan networks · connect with password · IP / gateway / DNS info |
-| **Bluetooth** | Paired devices · scan nearby · pair / connect / disconnect |
-| **Wallpaper** | Browse `~/Pictures` grid · set via hyprpaper · fill mode |
-| **Appearance** | GTK theme · icon theme · cursor · font |
+| **Wi-Fi** | Scan networks · connect with password · IP / gateway / DNS info · auto-refresh after connecting |
+| **Bluetooth** | Paired devices · active scan for new devices · pair / connect / disconnect / forget |
+| **Wallpaper** | Browse **any folder** · native folder / image picker · saved locations · subfolder & hidden-file toggles · filter · cached thumbnails · set via hyprpaper |
+| **Appearance** | GTK theme · icon theme · cursor · font · **match system GTK theme** toggle |
 | **Display** | Resolution · refresh rate · scale · VRR · rotation |
 | **Audio** | Output / input device · volume · mute · PipeWire |
 | **Power** | Idle timeouts · lock · suspend · reboot · shutdown |
@@ -54,11 +54,24 @@ No GTK widget styling fights. No config file spelunking for basic settings. Chan
 
 ## ◈ Requirements
 
+Arch Linux (or an Arch-based distro) running Hyprland. The installer pulls these in for you:
+
+**Required**
+
 ```bash
 sudo pacman -S python python-gobject python-flask \
                gtk3 webkit2gtk-4.1 \
-               networkmanager bluez bluez-utils
+               networkmanager bluez bluez-utils hyprpaper
 ```
+
+**Optional** — each unlocks a feature, nothing breaks without them
+
+| Package | Used for |
+|---------|----------|
+| `python-pillow` | Fast, cached wallpaper thumbnails (`~/.cache/hyprcontrol/thumbs`) |
+| `zenity` | Native folder / image picker in the Wallpaper panel (`kdialog` or `yad` also work; falls back to a GTK dialog) |
+| `wireplumber` / `libpulse` | `wpctl` / `pactl` for the Audio panel |
+| `xdg-utils` | "Open folder" in your file manager |
 
 > Make sure NetworkManager and bluetooth are running:
 > ```bash
@@ -76,7 +89,38 @@ chmod +x install.sh
 ./install.sh
 ```
 
-The installer copies files to `~/.local/share/hyprcontrol`, creates a launcher at `~/.local/bin/hyprcontrol`, and installs a `.desktop` entry so it shows up in your app launcher.
+The installer:
+
+- installs required **and** optional dependencies with `pacman --needed`
+- copies the app to `~/.local/share/hyprcontrol` (stopping a running instance first)
+- creates a launcher at `~/.local/bin/hyprcontrol`
+- installs a `.desktop` entry so it shows up in your app launcher
+- checks that NetworkManager, bluetooth, `hyprctl` and `hyprpaper` are available, and that `~/.local/bin` is on your `PATH`
+
+### Installer options
+
+| Flag | What it does |
+|------|--------------|
+| *(none)* | Install / update — dependencies + app |
+| `--no-deps` | Skip `pacman`, just (re)install the app files |
+| `--minimal` | Install required dependencies only, no optional extras |
+| `--uninstall` | Remove the app, launcher and desktop entry — keeps your settings |
+| `--purge` | Uninstall **and** delete `~/.config/hyprcontrol` and `~/.cache/hyprcontrol` |
+| `--help` | Show usage |
+
+### Updating
+
+```bash
+cd hyprcontrol
+git pull
+./install.sh --no-deps
+```
+
+### Uninstalling
+
+```bash
+./install.sh --uninstall   # or --purge to also remove settings & cache
+```
 
 ---
 
@@ -124,7 +168,9 @@ hl.bind("SUPER + S", hl.dsp.exec_cmd("hyprcontrol"))
 - **`main.py`** — launches GTK3 + WebKit2 window; falls back to Chromium `--app` mode or default browser
 - **`server.py`** — Flask on `localhost:7779`; serves the UI files and a REST API
 - **`backend/`** — thin Python wrappers around system CLI tools
-- **`ui/`** — vanilla HTML / CSS / JS, no framework, Desert Dusk palette
+- **`backend/theme.py`** — reads your active GTK theme's colours and maps them onto the UI palette
+- **`backend/wallpaper.py`** — folder browsing, saved locations, native file pickers, thumbnail cache
+- **`ui/`** — vanilla HTML / CSS / JS, no framework, Desert Dusk palette by default
 
 ---
 
@@ -150,7 +196,23 @@ HyprControl handles both, transparently:
 
 ---
 
+## ◈ Theming
+
+By default HyprControl **matches your system GTK theme**. It asks GTK for the
+active theme's named colours (`theme_bg_color`, `theme_fg_color`,
+`theme_selected_bg_color`, …) and derives the whole UI palette from them — so
+it looks at home on Everforest, Gruvbox, Catppuccin, Adwaita and friends. If
+GTK can't be queried it parses the theme's `gtk.css`, and failing that falls
+back to the built-in Desert Dusk palette.
+
+Prefer the built-in look? Turn off **Appearance → Match system GTK theme**.
+Changing your GTK theme from the Appearance panel re-themes the window instantly.
+
+---
+
 ## ◈ Palette
+
+The built-in Desert Dusk palette, used when *Match system GTK theme* is off:
 
 ```
   bg          #1a0f14   deep plum-black
@@ -182,6 +244,34 @@ sudo systemctl start bluetooth
 
 **Hyprland settings not applying**
 Make sure Hyprland is running and `hyprctl` is in your `$PATH`.
+
+**Bluetooth scan finds nothing new**
+Scanning runs for ~20 seconds in the background — keep the panel open. Make sure the adapter isn't soft-blocked: `rfkill unblock bluetooth`.
+
+**Wallpaper thumbnails are slow**
+Install Pillow (`sudo pacman -S python-pillow`) — thumbnails are then generated once and cached in `~/.cache/hyprcontrol/thumbs`.
+
+**"No file chooser available"**
+Install `zenity` (or `kdialog` / `yad`).
+
+**Colours look wrong**
+Toggle **Appearance → Match system GTK theme** off to use the built-in palette.
+
+**Changes didn't show up after updating**
+Re-run `./install.sh --no-deps` — it stops the running instance and copies the new files. Then launch `hyprcontrol` again.
+
+---
+
+## ◈ Files
+
+| Path | Contents |
+|------|----------|
+| `~/.local/share/hyprcontrol/` | Installed app |
+| `~/.local/bin/hyprcontrol` | Launcher |
+| `~/.local/share/applications/hyprcontrol.desktop` | App-launcher entry |
+| `~/.config/hyprcontrol/settings.json` | App settings (e.g. match system theme) |
+| `~/.config/hyprcontrol/wallpaper.json` | Last wallpaper folder & saved locations |
+| `~/.cache/hyprcontrol/thumbs/` | Wallpaper thumbnail cache |
 
 ---
 

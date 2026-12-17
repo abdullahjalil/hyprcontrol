@@ -15,6 +15,9 @@ const panels = {
 let currentPanel = null;
 
 function showPanel(name) {
+  // Stop any background polling from the panel we're leaving.
+  if (typeof btStopPolling === "function") btStopPolling();
+
   // Update nav
   document.querySelectorAll(".nav-item").forEach(n => n.classList.remove("active"));
   document.querySelector(`[data-panel="${name}"]`).classList.add("active");
